@@ -1,0 +1,56 @@
+name: Repository Policy Hygiene
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check forbidden files and Replit artifacts
+        run: |
+          set -euo pipefail
+          matches=$(find . -maxdepth 4 \
+            -not -path './.git*' \
+            \( -name '.replit' -o -name 'replit.nix' -o -name '*.html' \) || true)
+          if [ -n "$matches" ]; then
+            echo "Forbidden files found:"
+            echo "$matches"
+            exit 1
+          fi
+
+      - name: Check hygiene rules in .gitignore and tracked text
+        run: |
+          set -euo pipefail
+          if grep -qiE 'replit' .gitignore; then
+            echo "Replit entry found in .gitignore"
+            exit 1
+          fi
+          if grep -rnE '\b(IRS|Internal Revenue Service|Parsons)\b' \
+            --exclude-dir=.git \
+            --exclude-dir=.github \
+            . ; then
+            echo "Restricted affiliation reference found in repository"
+            exit 1
+          fi
+
+      - name: Validate JSON and Python syntax
+        run: |
+          set -euo pipefail
+          python -m json.tool .markdownlint.json > /dev/null
+          python -m compileall -q data src tests
