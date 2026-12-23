@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from src.controller import execute_adaptive
+from src.llm_provider import LiveModelClient, build_live_client_from_env
 from src.models import ExecutionResult, TaskRequest
 from src.paths import run_deterministic, run_multi_agent, run_single_agent
 from src.validator import score_result
@@ -45,6 +46,8 @@ def run_baseline(
     seed: int,
     concurrency: int,
     timeout_rate: float,
+    mode: str = "synthetic_stub",
+    live_client: LiveModelClient | None = None,
 ) -> list[ExecutionResult]:
     def _worker(idx_task: tuple[int, TaskRequest]) -> ExecutionResult:
         idx, task = idx_task
@@ -52,11 +55,36 @@ def run_baseline(
         if baseline == "deterministic":
             res = run_deterministic(task, fleet_by_id, policy, rng, timeout_rate)
         elif baseline == "single_agent":
-            res = run_single_agent(task, fleet_by_id, policy, rng, timeout_rate)
+            res = run_single_agent(
+                task,
+                fleet_by_id,
+                policy,
+                rng,
+                timeout_rate,
+                mode=mode,
+                live_client=live_client,
+            )
         elif baseline == "fixed_multi_agent":
-            res = run_multi_agent(task, fleet_by_id, policy, rng, timeout_rate)
+            res = run_multi_agent(
+                task,
+                fleet_by_id,
+                policy,
+                rng,
+                timeout_rate,
+                mode=mode,
+                live_client=live_client,
+            )
         elif baseline == "adaptive_controller":
-            res = execute_adaptive(task, fleet_by_id, policy, rng, timeout_rate, current_load=concurrency)
+            res = execute_adaptive(
+                task,
+                fleet_by_id,
+                policy,
+                rng,
+                timeout_rate,
+                current_load=concurrency,
+                mode=mode,
+                live_client=live_client,
+            )
         else:
             raise ValueError(f"Unknown baseline: {baseline}")
         res.baseline = baseline
@@ -86,7 +114,15 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=25)
     parser.add_argument("--timeout-rate", type=float, default=0.10)
     parser.add_argument("--tasks", type=int, default=120)
+    parser.add_argument(
+        "--mode",
+        choices=["synthetic_stub", "live"],
+        default="synthetic_stub",
+        help="Execution mode. Live requires explicit credentials and is never used by default.",
+    )
     args = parser.parse_args()
+
+    live_client = build_live_client_from_env() if args.mode == "live" else None
 
     fleet_data = json.loads(args.fleet.read_text(encoding="utf-8"))
     servers = fleet_data["servers"]
@@ -102,7 +138,7 @@ def main() -> None:
     summary_lines = [
         "# Synthetic Benchmark Summary",
         "",
-        f"- Mode: `synthetic_stub` (no live LLM calls)",
+        f"- Mode: `{args.mode}`",
         f"- Seed: `{args.seed}` | Concurrency: `{args.concurrency}` | Injected timeout rate: `{args.timeout_rate:.0%}` | Tasks: `{len(tasks)}`",
         "",
         "| Baseline | Mean Correctness | p95 Latency (ms) | Total Tokens | Total Cost (USD) | Policy Violations | Recovery Rate |",
@@ -118,6 +154,8 @@ def main() -> None:
             seed=args.seed,
             concurrency=args.concurrency,
             timeout_rate=args.timeout_rate,
+            mode=args.mode,
+            live_client=live_client,
         )
         correctness_vals = []
         recovery_vals = []
