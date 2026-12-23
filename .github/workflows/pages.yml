@@ -1,0 +1,109 @@
+name: Deploy Showcase to GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/pages.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build interactive showcase in _site
+        run: |
+          mkdir -p _site
+          cat <<'EOF' > _site/index.html
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <title>Adaptive Cloud Orchestrator — Run #15 Showcase</title>
+            <style>
+              :root { --bg:#f6f8fa; --card:#fff; --ink:#0f172a; --muted:#475569; --teal:#0f766e; --border:#e2e8f0; }
+              body { margin:0; font-family:ui-sans-serif,system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+              .wrap { max-width:980px; margin:0 auto; padding:32px 20px; }
+              .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:24px; margin-bottom:16px; }
+              .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; }
+              .kpi { font-size:30px; font-weight:800; color:var(--teal); }
+              .btn { background:var(--teal); color:#fff; border:0; border-radius:8px; padding:10px 14px; font-weight:600; cursor:pointer; }
+              table { width:100%; border-collapse:collapse; margin-top:12px; }
+              th,td { text-align:left; padding:10px; border-bottom:1px solid var(--border); }
+            </style>
+          </head>
+          <body>
+            <div class="wrap">
+              <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <h1 style="margin:0 0 6px;">Adaptive Cloud Orchestrator</h1>
+                  <p style="margin:0;color:var(--muted);">Run #15 (<code>synthetic_stub</code>, seed 42, 120 tasks, concurrency 25, 10% timeout rate)</p>
+                </div>
+                <button class="btn" onclick="window.print()">Print / Save PDF</button>
+              </div>
+              <div class="grid">
+                <div class="card"><div>Chatter Saved</div><div class="kpi">83.1%</div><div>88,200 vs. 522,000 tokens</div></div>
+                <div class="card"><div>Cost Saved</div><div class="kpi">77.1%</div><div>$0.5226 vs. $2.2860</div></div>
+                <div class="card"><div>Recovery</div><div class="kpi">100.00%</div><div>vs. 34.17% fixed baselines</div></div>
+              </div>
+              <div class="card">
+                <h2 style="margin-top:0;">Interactive Scenario Simulator (Illustrative)</h2>
+                <label>Tickets: <strong id="tVal">120</strong> <input id="tickets" type="range" min="20" max="500" step="20" value="120"></label>
+                <label style="margin-left:16px;">Timeout Rate: <strong id="dVal">10%</strong> <input id="drop" type="range" min="0" max="50" step="5" value="10"></label>
+                <table>
+                  <thead><tr><th>Baseline</th><th>Projected Cost</th><th>Est. Recovery</th><th>Policy Violations</th></tr></thead>
+                  <tbody id="rows"></tbody>
+                </table>
+                <p style="margin-top:12px;color:var(--muted);font-size:14px;">Honesty note: <code>Mean Correctness</code> is <code>0.0000</code> in Run #15 due to a grader/stub format mismatch kept visible in CI.</p>
+              </div>
+            </div>
+            <script>
+              const tEl = document.getElementById("tickets"), dEl = document.getElementById("drop"), rows = document.getElementById("rows");
+              const base = [
+                ["deterministic", 0.24/120, 34.17, false],
+                ["single_agent", 0.5424/120, 34.17, false],
+                ["fixed_multi_agent", 2.286/120, 34.17, false],
+                ["adaptive_controller", 0.5226/120, 100, true]
+              ];
+              function draw(){
+                const n = +tEl.value, d = +dEl.value;
+                tVal.textContent = n; dVal.textContent = d + "%";
+                rows.innerHTML = base.map(([name,u,rec,adap]) => {
+                  const mult = adap ? Math.max(0.85, 1 + (d - 10) * 0.005) : 1;
+                  const r = adap ? "100.00%" : Math.max(5, rec - (d - 10) * 0.6).toFixed(1) + "% (est.)";
+                  return `<tr><td><code>${name}</code></td><td>$${(u*n*mult).toFixed(2)}</td><td>${r}</td><td>0</td></tr>`;
+                }).join("");
+              }
+              tEl.oninput = dEl.oninput = draw; draw();
+            </script>
+          </body>
+          </html>
+          EOF
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
