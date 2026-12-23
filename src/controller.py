@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 
+from src.llm_provider import LiveModelClient
 from src.models import ExecutionResult, TaskRequest
 from src.paths import run_deterministic, run_multi_agent, run_single_agent
 
@@ -22,6 +23,8 @@ def execute_adaptive(
     timeout_rate: float,
     current_load: int,
     max_retries: int = 1,
+    mode: str = "synthetic_stub",
+    live_client: LiveModelClient | None = None,
 ) -> ExecutionResult:
     path = select_path(task, current_load=current_load)
     retries = 0
@@ -31,9 +34,27 @@ def execute_adaptive(
         if path == "deterministic":
             result = run_deterministic(task, fleet_by_id, policy, rng, timeout_rate, retries_used=retries)
         elif path == "multi_agent":
-            result = run_multi_agent(task, fleet_by_id, policy, rng, timeout_rate, retries_used=retries)
+            result = run_multi_agent(
+                task,
+                fleet_by_id,
+                policy,
+                rng,
+                timeout_rate,
+                retries_used=retries,
+                mode=mode,
+                live_client=live_client,
+            )
         else:
-            result = run_single_agent(task, fleet_by_id, policy, rng, timeout_rate, retries_used=retries)
+            result = run_single_agent(
+                task,
+                fleet_by_id,
+                policy,
+                rng,
+                timeout_rate,
+                retries_used=retries,
+                mode=mode,
+                live_client=live_client,
+            )
 
         # Controller overhead is explicitly included in latency and cost.
         result.latency_ms = round(result.latency_ms + 6.5, 2)
